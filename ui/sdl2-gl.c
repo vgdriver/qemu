@@ -53,7 +53,7 @@ static void sdl2_gl_render_surface(struct sdl2_console *scon)
     SDL_GL_MakeCurrent(scon->real_window, scon->winctx);
     sdl2_set_scanout_mode(scon, false);
 
-    SDL_GetWindowSize(scon->real_window, &ww, &wh);
+    SDL_GL_GetDrawableSize(scon->real_window, &ww, &wh);
     surface_gl_setup_viewport(scon->gls, scon->surface, ww, wh);
 
     surface_gl_render_texture(scon->gls, scon->surface);
@@ -225,6 +225,84 @@ void sdl2_gl_scanout_texture(DisplayChangeListener *dcl,
                          backing_id, false);
 }
 
+bool sdl2_gl_has_dmabuf(DisplayChangeListener *dcl)
+{
+    struct sdl2_console *scon = container_of(dcl, struct sdl2_console, dcl);
+
+    return scon->has_dmabuf;
+}
+
+void sdl2_gl_scanout_dmabuf(DisplayChangeListener *dcl,
+                            QemuDmaBuf *dmabuf)
+{
+#ifdef CONFIG_GBM
+    struct sdl2_console *scon = container_of(dcl, struct sdl2_console, dcl);
+    uint32_t x, y, width, height, backing_width, backing_height, texture;
+    bool y0_top;
+
+    assert(scon->opengl);
+    SDL_GL_MakeCurrent(scon->real_window, scon->winctx);
+
+    egl_dmabuf_import_texture(dmabuf);
+    texture = qemu_dmabuf_get_texture(dmabuf);
+    if (!texture) {
+        return;
+    }
+
+    x = qemu_dmabuf_get_x(dmabuf);
+    y = qemu_dmabuf_get_y(dmabuf);
+    width = qemu_dmabuf_get_width(dmabuf);
+    height = qemu_dmabuf_get_height(dmabuf);
+    backing_width = qemu_dmabuf_get_backing_width(dmabuf);
+    backing_height = qemu_dmabuf_get_backing_height(dmabuf);
+    y0_top = qemu_dmabuf_get_y0_top(dmabuf);
+
+    sdl2_gl_scanout_texture(dcl, texture, y0_top, backing_width, backing_height,
+                            x, y, width, height, NO_NATIVE_TEXTURE);
+
+    if (qemu_dmabuf_get_allow_fences(dmabuf)) {
+        scon->guest_fb.dmabuf = dmabuf;
+    }
+#endif
+}
+
+void sdl2_gl_cursor_dmabuf(DisplayChangeListener *dcl,
+                           QemuDmaBuf *dmabuf, bool have_hot,
+                           uint32_t hot_x, uint32_t hot_y)
+{
+#ifdef CONFIG_GBM
+    struct sdl2_console *scon = container_of(dcl, struct sdl2_console, dcl);
+    uint32_t backing_width, backing_height, texture;
+
+    assert(scon->opengl);
+    SDL_GL_MakeCurrent(scon->real_window, scon->winctx);
+
+    if (dmabuf) {
+        egl_dmabuf_import_texture(dmabuf);
+        texture = qemu_dmabuf_get_texture(dmabuf);
+        if (!texture) {
+            return;
+        }
+
+        backing_width = qemu_dmabuf_get_backing_width(dmabuf);
+        backing_height = qemu_dmabuf_get_backing_height(dmabuf);
+        egl_fb_setup_for_tex(&scon->cursor_fb, backing_width, backing_height,
+                             texture, false);
+    } else {
+        egl_fb_destroy(&scon->cursor_fb);
+    }
+#endif
+}
+
+void sdl2_gl_cursor_position(DisplayChangeListener *dcl,
+                             uint32_t pos_x, uint32_t pos_y)
+{
+    struct sdl2_console *scon = container_of(dcl, struct sdl2_console, dcl);
+
+    scon->cursor_x = pos_x;
+    scon->cursor_y = pos_y;
+}
+
 void sdl2_gl_scanout_flush(DisplayChangeListener *dcl,
                            uint32_t x, uint32_t y, uint32_t w, uint32_t h)
 {
@@ -241,9 +319,27 @@ void sdl2_gl_scanout_flush(DisplayChangeListener *dcl,
 
     SDL_GL_MakeCurrent(scon->real_window, scon->winctx);
 
-    SDL_GetWindowSize(scon->real_window, &ww, &wh);
+    SDL_GL_GetDrawableSize(scon->real_window, &ww, &wh);
     egl_fb_setup_default(&scon->win_fb, ww, wh);
-    egl_fb_blit(&scon->win_fb, &scon->guest_fb, !scon->y0_top);
+    if (scon->cursor_fb.texture) {
+        double sx = scon->w > 0 ? (double)ww / scon->w : 1.0;
+        double sy = scon->h > 0 ? (double)wh / scon->h : 1.0;
+
+        egl_texture_blit(scon->gls, &scon->win_fb, &scon->guest_fb,
+                         scon->y0_top);
+        egl_texture_blend(scon->gls, &scon->win_fb, &scon->cursor_fb,
+                          scon->y0_top,
+                          scon->cursor_x * sx, scon->cursor_y * sy,
+                          sx, sy);
+    } else {
+        egl_fb_blit(&scon->win_fb, &scon->guest_fb, !scon->y0_top);
+    }
+
+#ifdef CONFIG_GBM
+    if (scon->guest_fb.dmabuf) {
+        egl_dmabuf_create_sync(scon->guest_fb.dmabuf);
+    }
+#endif
 
     SDL_GL_SwapWindow(scon->real_window);
 }
