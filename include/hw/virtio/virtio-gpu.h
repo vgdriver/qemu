@@ -58,6 +58,7 @@ struct virtio_gpu_simple_resource {
     uint64_t blob_size;
     void *blob;
     int dmabuf_fd;
+    uint64_t dmabuf_modifier;
     uint8_t *remapped;
 
     QTAILQ_ENTRY(virtio_gpu_simple_resource) next;

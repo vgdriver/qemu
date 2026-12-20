@@ -942,7 +942,11 @@ static void virgl_cmd_resource_create_blob(VirtIOGPU *g,
     struct virgl_renderer_resource_create_blob_args virgl_args = { 0 };
     g_autofree struct virtio_gpu_virgl_resource *res = NULL;
     struct virtio_gpu_resource_create_blob cblob;
+#if VIRGL_VERSION_MAJOR >= 1
+    struct virgl_renderer_resource_info_ext ext = { 0 };
+#else
     struct virgl_renderer_resource_info info;
+#endif
     int ret;
 
     if (!virtio_gpu_blob_enabled(g->parent_obj.conf)) {
@@ -1008,7 +1012,11 @@ static void virgl_cmd_resource_create_blob(VirtIOGPU *g,
         return;
     }
 
+#if VIRGL_VERSION_MAJOR >= 1
+    ret = virgl_renderer_resource_get_info_ext(cblob.resource_id, &ext);
+#else
     ret = virgl_renderer_resource_get_info(cblob.resource_id, &info);
+#endif
     if (ret) {
         qemu_log_mask(LOG_GUEST_ERROR,
                       "%s: resource does not have info %d: %s\n",
@@ -1019,7 +1027,12 @@ static void virgl_cmd_resource_create_blob(VirtIOGPU *g,
         return;
     }
 
+#if VIRGL_VERSION_MAJOR >= 1
+    res->base.dmabuf_fd = ext.base.fd;
+    res->base.dmabuf_modifier = ext.modifiers;
+#else
     res->base.dmabuf_fd = info.fd;
+#endif
 
     /* Now live, cleaned up in virtio_gpu_virgl_resource_unref */
     QTAILQ_INSERT_HEAD(&g->reslist, &res->base, next);

@@ -186,7 +186,8 @@ static VGPUDMABuf
     dmabuf->buf = qemu_dmabuf_new(r->width, r->height, fb->stride,
                                   r->x, r->y, fb->width, fb->height,
                                   qemu_pixman_to_drm_format(fb->format),
-                                  0, res->dmabuf_fd, true, false);
+                                  res->dmabuf_modifier, res->dmabuf_fd,
+                                  true, false);
     dmabuf->scanout_id = scanout_id;
     /* Remember the request identity so a later identical present can reuse
      * this dmabuf + its EGL import instead of re-creating it. */

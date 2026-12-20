@@ -809,19 +809,13 @@ static void gd_resize_event(GtkGLArea *area,
     VirtualConsole *vc = opaque;
     double pw = width, ph = height;
     double sx = vc->gfx.scale_x, sy = vc->gfx.scale_y;
-    GdkWindow *window = gtk_widget_get_window(GTK_WIDGET(area));
-    const int gs = window ? gdk_window_get_scale_factor(window) : 1;
 
     if (!vc->s->free_scale && !vc->s->full_screen) {
         pw /= sx;
         ph /= sy;
     }
 
-    /**
-     * width and height here are in pixel coordinate, so we must divide it
-     * by global window scale (gs)
-     */
-    gd_set_ui_size(vc, pw / gs, ph / gs);
+    gd_set_ui_size(vc, pw, ph);
 }
 
 #endif
@@ -1885,11 +1879,13 @@ static gboolean gd_configure(GtkWidget *widget,
 {
     VirtualConsole *vc = opaque;
     const double sx = vc->gfx.scale_x, sy = vc->gfx.scale_y;
-    double width = cfg->width, height = cfg->height;
+    GdkWindow *window = gtk_widget_get_window(widget);
+    const int gs = window ? gdk_window_get_scale_factor(window) : 1;
+    double width = cfg->width * gs, height = cfg->height * gs;
 
     if (!vc->s->free_scale && !vc->s->full_screen) {
-        width /= sx;
-        height /= sy;
+        width = cfg->width / sx;
+        height = cfg->height / sy;
     }
 
     gd_set_ui_size(vc, width, height);
